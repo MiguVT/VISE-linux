@@ -994,6 +994,11 @@ bool Dx12ImGuiOverlay::installed() const noexcept
     return installed_.load(std::memory_order_acquire);
 }
 
+void Dx12ImGuiOverlay::set_cursor_visible(bool visible) noexcept
+{
+    cursor_visible_.store(visible, std::memory_order_release);
+}
+
 void Dx12ImGuiOverlay::set_text_input_active(bool active) noexcept
 {
     text_input_active_.store(active, std::memory_order_release);
@@ -2322,7 +2327,8 @@ HRESULT Dx12ImGuiOverlay::render_imgui_frame() noexcept
         ImGui_ImplWin32_NewFrame();
 
         ImGuiIO& io = ImGui::GetIO();
-        io.MouseDrawCursor = visible_.load(std::memory_order_acquire);
+        io.MouseDrawCursor = visible_.load(std::memory_order_acquire) &&
+                             cursor_visible_.load(std::memory_order_acquire);
         const uint32_t target_w = width_.load(std::memory_order_relaxed);
         const uint32_t target_h = height_.load(std::memory_order_relaxed);
 
