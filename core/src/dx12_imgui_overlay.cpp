@@ -2565,8 +2565,11 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
     if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) {
         const UINT status_key = status_toggle_vk_.load(std::memory_order_relaxed);
         if (status_key != 0u && static_cast<UINT>(wparam) == status_key) {
-            status_visible_.store(!status_visible_.load(std::memory_order_relaxed),
-                                  std::memory_order_release);
+            // Auto-repeat keydowns (bit 30 of lparam) are consumed but do not toggle.
+            if ((lparam & (static_cast<LPARAM>(1) << 30)) == 0) {
+                status_visible_.store(!status_visible_.load(std::memory_order_relaxed),
+                                      std::memory_order_release);
+            }
             return 1;
         }
     }

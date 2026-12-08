@@ -737,7 +737,8 @@ void OverlayDx12::render() {
             ui_->filter_backspace();
         }
         if (pressed_once(VK_RETURN)) {
-            ui_->end_filter(false);
+            // Submits a text prompt, or picks the highlighted row of a filter.
+            ui_->nav_select();
         }
         if (pressed_once(VK_ESCAPE)) {
             ui_->end_filter(true);
