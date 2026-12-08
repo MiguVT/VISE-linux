@@ -183,6 +183,10 @@ public:
     // keep drawing). 0 (the default) means no separate toggle.
     void set_status_toggle_key(UINT vk) noexcept;
 
+    // Whether the overlay's own status window is shown (plugin menus are not
+    // affected). Hidden at start if a status toggle key is configured.
+    void set_status_visible(bool visible) noexcept;
+
     void set_status(const Dx12OverlayStatus& status);
     void set_status_provider(StatusProvider provider);
 

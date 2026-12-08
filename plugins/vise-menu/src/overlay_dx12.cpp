@@ -560,6 +560,8 @@ bool OverlayDx12::start(MenuUi* ui,
             vk = static_cast<UINT>(std::strtoul(key, nullptr, 10));
         }
         overlay_->set_status_toggle_key(vk);
+        // A configured key means the status window starts hidden; the key shows it.
+        overlay_->set_status_visible(false);
     }
     overlay_->set_visible(true);
 
