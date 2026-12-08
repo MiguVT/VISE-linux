@@ -166,6 +166,10 @@ public:
     bool installed() const noexcept;
 
     void set_visible(bool visible) noexcept;
+
+    // While set, keyboard messages are swallowed before the game sees them (for
+    // an overlay that owns input, e.g. a menu drawn by a plugin).
+    void set_input_swallow(bool swallow) noexcept;
     void toggle_visible() noexcept;
     bool visible() const noexcept;
 
@@ -352,6 +356,7 @@ private:
     std::atomic<bool> installed_{false};
     std::atomic<bool> renderer_ready_{false};
     std::atomic<bool> visible_{false};
+    std::atomic<bool> swallow_keys_{false};
     std::atomic<UINT> primary_toggle_vk_{VK_INSERT};
     std::atomic<UINT> secondary_toggle_vk_{VK_F2};
 

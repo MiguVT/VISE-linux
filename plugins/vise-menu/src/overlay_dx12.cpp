@@ -47,6 +47,7 @@ struct XInputStateRaw {
 static_assert(sizeof(XInputStateRaw) == 16);
 
 using XInputGetStateFn = DWORD(WINAPI*)(DWORD, XInputStateRaw*);
+using XInputSetSuppressMaskFn = void(WINAPI*)(std::uint16_t);
 
 class XInputPad {
 public:
@@ -65,6 +66,8 @@ public:
                 get_state_ = reinterpret_cast<XInputGetStateFn>(
                     GetProcAddress(module_, "XInputGetState"));
             }
+            set_suppress_mask_ = reinterpret_cast<XInputSetSuppressMaskFn>(
+                GetProcAddress(module_, "vise_xinput_set_suppress_mask"));
             if (get_state_ != nullptr) {
                 break;
             }
@@ -79,6 +82,14 @@ public:
     }
     XInputPad(const XInputPad&) = delete;
     XInputPad& operator=(const XInputPad&) = delete;
+
+    // Hides the given buttons from the game's XInputGetState (the VISE proxy
+    // keeps them visible to poll() through its raw-state export).
+    void set_suppress_mask(std::uint16_t mask) const {
+        if (set_suppress_mask_ != nullptr) {
+            set_suppress_mask_(mask);
+        }
+    }
 
     // Buttons of the first slot that answers, 0 when there is no pad.
     WORD poll() const {
@@ -97,6 +108,7 @@ public:
 private:
     HMODULE module_ = nullptr;
     XInputGetStateFn get_state_ = nullptr;
+    XInputSetSuppressMaskFn set_suppress_mask_ = nullptr;
 };
 
 // One key: true on the frame it goes down, then every `repeat_ms` while held.
@@ -259,6 +271,8 @@ void OverlayDx12::render() {
     last = now;
 
     const MenuSettings cfg = ui_->settings();
+    const bool menu_open = ui_->is_open();
+    overlay_->set_input_swallow(menu_open);
     const int toggle_vk = cfg.toggle_vk > 0 ? cfg.toggle_vk : VK_F4;
     if (keys.toggle.poll(key_down(toggle_vk) || key_down(VK_INSERT), now_ms, 0)) {
         ui_->toggle_open();
@@ -343,6 +357,9 @@ void OverlayDx12::render() {
             ui_->nav_secondary();
         }
     }
+    // Keep the game from also acting on the menu's buttons.
+    static constexpr WORD kMenuButtons = 0x000Fu | 0x0030u | 0x0300u | 0xF000u;
+    pad.set_suppress_mask(menu_open ? kMenuButtons : 0u);
     pad_previous = pad_mask;
 
     HudState hud{};
