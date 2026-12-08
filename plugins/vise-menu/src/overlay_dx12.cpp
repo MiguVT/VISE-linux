@@ -1,5 +1,6 @@
 #include "overlay_dx12.hpp"
 
+#include "input_nav.hpp"
 #include "menu_ui.hpp"
 
 #include <vise/dx12_imgui_overlay.hpp>
@@ -16,6 +17,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <string>
 
@@ -113,6 +115,114 @@ private:
     XInputGetStateFn get_state_ = nullptr;
     XInputSetSuppressMaskFn set_suppress_mask_ = nullptr;
     bool raw_available_ = false;
+};
+
+
+// In-memory IAT guard on the host runner's USER32.dll!GetAsyncKeyState import:
+// runners that poll keyboard state directly (rather than through window
+// messages) still see the menu's keys as up while it is open. Only the host
+// executable's slot is patched, never our own.
+using HostGetAsyncKeyStateFn = SHORT(WINAPI*)(int);
+std::atomic<bool> g_host_menu_open{false};
+std::atomic<bool> g_host_filter_active{false};
+std::atomic<HostGetAsyncKeyStateFn> g_host_original{nullptr};
+
+SHORT WINAPI hooked_host_get_async_key_state(int vkey) {
+    if (vkey >= 0 && g_host_menu_open.load(std::memory_order_acquire) &&
+        should_suppress_game_vk(static_cast<std::uint32_t>(vkey), true,
+                                g_host_filter_active.load(std::memory_order_acquire))) {
+        return 0;
+    }
+    const auto original = g_host_original.load(std::memory_order_acquire);
+    return original ? original(vkey) : 0;
+}
+
+class HostKeyIatGuard {
+public:
+    HostKeyIatGuard() { install(); }
+    ~HostKeyIatGuard() { uninstall(); }
+
+    void update(bool menu_open, bool filter_active) noexcept {
+        g_host_menu_open.store(menu_open, std::memory_order_release);
+        g_host_filter_active.store(filter_active, std::memory_order_release);
+    }
+
+    void uninstall() noexcept {
+        g_host_menu_open.store(false, std::memory_order_release);
+        g_host_filter_active.store(false, std::memory_order_release);
+        if (slot_ == nullptr) {
+            return;
+        }
+        const auto original = g_host_original.load(std::memory_order_acquire);
+        if (original != nullptr) {
+            DWORD old_prot = 0;
+            if (VirtualProtect(slot_, sizeof(void*), PAGE_READWRITE, &old_prot)) {
+                if (*slot_ == reinterpret_cast<void*>(&hooked_host_get_async_key_state)) {
+                    *slot_ = reinterpret_cast<void*>(original);
+                }
+                DWORD ignored = 0;
+                VirtualProtect(slot_, sizeof(void*), old_prot, &ignored);
+            }
+        }
+        slot_ = nullptr;
+    }
+
+private:
+    void install() noexcept {
+        HMODULE host = GetModuleHandleW(nullptr);
+        if (host == nullptr) {
+            return;
+        }
+        auto* base = reinterpret_cast<std::uint8_t*>(host);
+        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+        if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+            return;
+        }
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+        if (nt->Signature != IMAGE_NT_SIGNATURE) {
+            return;
+        }
+        const auto& imports = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+        if (imports.VirtualAddress == 0u || imports.Size == 0u) {
+            return;
+        }
+        auto* desc = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(base + imports.VirtualAddress);
+        for (; desc->Name != 0u; ++desc) {
+            const char* dll = reinterpret_cast<const char*>(base + desc->Name);
+            if (dll == nullptr || _stricmp(dll, "user32.dll") != 0) {
+                continue;
+            }
+            const DWORD thunk_rva = desc->OriginalFirstThunk ? desc->OriginalFirstThunk : desc->FirstThunk;
+            auto* original_thunk = reinterpret_cast<const IMAGE_THUNK_DATA*>(base + thunk_rva);
+            auto* iat_thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + desc->FirstThunk);
+            for (; original_thunk->u1.AddressOfData != 0u; ++original_thunk, ++iat_thunk) {
+                if (IMAGE_SNAP_BY_ORDINAL(original_thunk->u1.Ordinal)) {
+                    continue;
+                }
+                const auto* name = reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(
+                    base + original_thunk->u1.AddressOfData);
+                if (std::strcmp(reinterpret_cast<const char*>(name->Name), "GetAsyncKeyState") != 0) {
+                    continue;
+                }
+                auto** slot = reinterpret_cast<void**>(&iat_thunk->u1.Function);
+                auto original_fn = reinterpret_cast<HostGetAsyncKeyStateFn>(*slot);
+                if (original_fn == nullptr || original_fn == &hooked_host_get_async_key_state) {
+                    return;
+                }
+                g_host_original.store(original_fn, std::memory_order_release);
+                DWORD old_prot = 0;
+                if (VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old_prot)) {
+                    *slot = reinterpret_cast<void*>(&hooked_host_get_async_key_state);
+                    DWORD ignored = 0;
+                    VirtualProtect(slot, sizeof(void*), old_prot, &ignored);
+                    slot_ = slot;
+                }
+                return;
+            }
+        }
+    }
+
+    void** slot_ = nullptr;
 };
 
 // Printable character for a virtual key, as the D3D11 overlay's filter does.
@@ -310,6 +420,8 @@ void OverlayDx12::render() {
     const bool menu_open = ui_->is_open();
     overlay_->set_input_swallow(menu_open);
     overlay_->set_text_input_active(menu_open && ui_->is_filter_active());
+    static HostKeyIatGuard host_keys;
+    host_keys.update(menu_open, menu_open && ui_->is_filter_active());
     const int toggle_vk = cfg.toggle_vk > 0 ? cfg.toggle_vk : VK_F4;
     if (keys.toggle.poll(key_down(toggle_vk) || key_down(VK_INSERT), now_ms, 0)) {
         ui_->toggle_open();
