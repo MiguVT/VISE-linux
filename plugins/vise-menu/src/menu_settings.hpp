@@ -30,7 +30,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <Windows.h>
+#include <windows.h>
 #endif
 
 namespace vise_menu {
@@ -635,9 +635,8 @@ inline void module_anchor_symbol() noexcept {}
 #ifdef _WIN32
     wchar_t* local_app_data = nullptr;
     std::size_t len = 0u;
-    if (_wdupenv_s(&local_app_data, &len, L"LOCALAPPDATA") == 0 && local_app_data != nullptr) {
+    if (((local_app_data = _wgetenv(L"LOCALAPPDATA")) != nullptr && local_app_data[0] != L'\0')) {
         fallback_dir = std::filesystem::path(local_app_data) / L"VISE";
-        std::free(local_app_data);
     } else {
         std::error_code ec;
         fallback_dir = std::filesystem::temp_directory_path(ec) / L"VISE";

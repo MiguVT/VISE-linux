@@ -859,15 +859,11 @@ std::optional<std::filesystem::path> resolve_menu_bridge_dir() noexcept
 {
     try {
 #ifdef _WIN32
-        wchar_t* local_app_data = nullptr;
-        std::size_t len = 0u;
-        if (_wdupenv_s(&local_app_data, &len, L"LOCALAPPDATA") == 0 && local_app_data != nullptr) {
+        const wchar_t* local_app_data = _wgetenv(L"LOCALAPPDATA");
+        if (local_app_data != nullptr && local_app_data[0] != L'\0') {
             std::filesystem::path dir = std::filesystem::path(local_app_data) / L"VISE";
-            std::free(local_app_data);
             if (dir.is_absolute())
                 return dir;
-        } else if (local_app_data != nullptr) {
-            std::free(local_app_data);
         }
         std::error_code ec;
         const auto tmp = std::filesystem::temp_directory_path(ec);

@@ -10,6 +10,14 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#ifdef _MSC_VER
+#  define VISE_TRY __try
+#  define VISE_EXCEPT __except (EXCEPTION_EXECUTE_HANDLER)
+#else
+#  define VISE_TRY if (true)
+#  define VISE_EXCEPT else
+#endif
+
 
 #if defined(_WIN32) && defined(_MSC_VER)
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -97,7 +105,7 @@ LONG seh_filter(EXCEPTION_POINTERS* info, CapturedFault* out) noexcept
 // Isolated SEH helper containing no objects requiring C++ stack unwinding.
 __declspec(noinline) bool invoke_seh_raw(GuardedFn fn, void* user, CapturedFault* out) noexcept
 {
-    __try {
+    VISE_TRY {
         fn(user);
         return false;
     } __except (seh_filter(GetExceptionInformation(), out)) {

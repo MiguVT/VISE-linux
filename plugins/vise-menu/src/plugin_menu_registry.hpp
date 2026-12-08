@@ -173,9 +173,8 @@ namespace plugin_menu_detail {
 #ifdef _WIN32
     wchar_t* local_app_data = nullptr;
     std::size_t len = 0u;
-    if (_wdupenv_s(&local_app_data, &len, L"LOCALAPPDATA") == 0 && local_app_data != nullptr) {
+    if (((local_app_data = _wgetenv(L"LOCALAPPDATA")) != nullptr && local_app_data[0] != L'\0')) {
         std::filesystem::path dir = std::filesystem::path(local_app_data) / L"VISE";
-        std::free(local_app_data);
         return dir;
     }
     std::error_code ec;

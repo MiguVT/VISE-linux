@@ -16,6 +16,14 @@
 #include <cstring>
 #include <limits>
 #include <span>
+#ifdef _MSC_VER
+#  define VISE_TRY __try
+#  define VISE_EXCEPT __except (EXCEPTION_EXECUTE_HANDLER)
+#else
+#  define VISE_TRY if (true)
+#  define VISE_EXCEPT else
+#endif
+
 
 namespace vise::core {
 namespace {
@@ -67,13 +75,13 @@ bool try_copy_pe_header_bytes(const void* base_address,
     if (!base_address || !out_buffer || copy_size < 2u)
         return false;
 
-    __try {
+    VISE_TRY {
         const auto* probe = static_cast<const unsigned char*>(base_address);
         if (probe[0] != 'M' || probe[1] != 'Z')
             return false;
         std::memcpy(out_buffer, base_address, copy_size);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 }
@@ -85,9 +93,9 @@ bool try_match_bytes_guarded(const void* address,
     if (!address || !expected || length == 0u)
         return false;
 
-    __try {
+    VISE_TRY {
         return std::memcmp(address, expected, length) == 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 }

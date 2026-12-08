@@ -11,9 +11,19 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <Windows.h>
+#include <windows.h>
 #if defined(_MSC_VER)
 #include <intrin.h>
+#endif
+
+// MSVC-only structured exception syntax; a portable build runs the body
+// unguarded instead of failing to compile.
+#ifdef _MSC_VER
+#  define VISE_TRY __try
+#  define VISE_EXCEPT __except (EXCEPTION_EXECUTE_HANDLER)
+#else
+#  define VISE_TRY if (true)
+#  define VISE_EXCEPT else
 #endif
 
 #include <algorithm>
@@ -180,10 +190,10 @@ bool safe_read_bytes_cached(uintptr_t addr, void* dst, size_t len, ReadableRegio
         return false;
     }
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
         std::memcpy(dst, reinterpret_cast<const void*>(addr), len);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         cache = {};
         return false;
     }
@@ -198,10 +208,10 @@ bool safe_read_bytes(uintptr_t addr, void* dst, size_t len) noexcept {
         return false;
     }
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
         std::memcpy(dst, reinterpret_cast<const void*>(addr), len);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 #else
@@ -224,10 +234,10 @@ bool safe_write_bytes(uintptr_t addr, const void* src, size_t len) noexcept {
         return false;
     }
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
         std::memcpy(reinterpret_cast<void*>(addr), src, len);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 #else
@@ -288,7 +298,7 @@ static_assert(sizeof(InventoryFindCtx) == 0x60);
 bool seh_find_cash_item(uintptr_t base, uint32_t pathset_hash, InventoryItemLayout** out_item) noexcept {
     *out_item = nullptr;
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto get_local_inv = reinterpret_cast<void* (*)()>(base + kRvaLocalPlayerInventory);
         const auto get_item_def = reinterpret_cast<const void* (*)(uint32_t)>(base + kRvaItemDefLookup);
@@ -309,7 +319,7 @@ bool seh_find_cash_item(uintptr_t base, uint32_t pathset_hash, InventoryItemLayo
         for_each(inv, def, &ctx);
         return (*out_item != nullptr);
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         *out_item = nullptr;
         return false;
     }
@@ -375,14 +385,14 @@ uint32_t seh_submit_vehicle_create(uintptr_t base,
                                    int* out_status) noexcept {
     alignas(16) uintptr_t empty_callbacks[12]{};
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto submit_fn =
             reinterpret_cast<uint32_t (*)(VehicleCreateRequest*, const void*, int*)>(
                 base + kRvaVehicleCreateSubmit);
         return submit_fn(req, empty_callbacks, out_status);
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         *out_status = -1;
         return 0xFFFFFFFFu;
     }
@@ -402,13 +412,13 @@ bool seh_request_outfit_collection(uintptr_t base, uint32_t coll) noexcept {
     alignas(32) uint8_t zero_done_cb[32]{};
     alignas(32) uint8_t zero_fail_cb[32]{};
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto fn = reinterpret_cast<bool (*)(uint32_t, uint8_t, const void*, const void*)>(
             base + kRvaOutfitCollectionRequest);
         return fn(coll, static_cast<uint8_t>(6u), zero_done_cb, zero_fail_cb);
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 #endif
@@ -498,14 +508,14 @@ bool seh_metaped_remove_categories(uintptr_t base,
                                    uint32_t count) noexcept {
     const MetaPedCategorySlice slice{categories, count, 0u};
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto fn = reinterpret_cast<void (*)(uintptr_t, const MetaPedCategorySlice*, void*, uint8_t)>(
             base + kRvaMetaPedRemoveCategories);
         fn(cped, &slice, nullptr, static_cast<uint8_t>(0x1Du));
         return true;
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 #endif
@@ -520,7 +530,7 @@ int seh_dress_ped_live(uintptr_t base,
         *out_step = 0;
     }
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const uintptr_t pool = *reinterpret_cast<const uintptr_t*>(base + kRvaPedPoolPtr);
         if (pool < 0x10000u) {
@@ -591,7 +601,7 @@ int seh_dress_ped_live(uintptr_t base,
         if (out_step != nullptr) *out_step = 5;
         return 1;
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return -1;
     }
 #endif
@@ -600,14 +610,14 @@ int seh_dress_ped_live(uintptr_t base,
 vise::NativeHandle seh_entity_to_guid(uintptr_t base, uintptr_t entity_ptr) noexcept {
     alignas(16) vise::NativeHandle out{};
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto fn = reinterpret_cast<void (*)(void*, vise::NativeHandle*, int)>(
             base + kRvaEntityToGuid);
         fn(reinterpret_cast<void*>(entity_ptr), &out, 2);
         return out;
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return {};
     }
 #endif
@@ -616,12 +626,12 @@ vise::NativeHandle seh_entity_to_guid(uintptr_t base, uintptr_t entity_ptr) noex
 uintptr_t seh_resolve_entity(uintptr_t base, uintptr_t rva, vise::NativeHandle guid) noexcept {
     alignas(16) vise::NativeHandle copy = guid;
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto fn = reinterpret_cast<uintptr_t (*)(const vise::NativeHandle*)>(base + rva);
         return fn(&copy);
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return 0u;
     }
 #endif
@@ -629,12 +639,12 @@ uintptr_t seh_resolve_entity(uintptr_t base, uintptr_t rva, vise::NativeHandle g
 
 uintptr_t seh_call_u32_to_ptr(uintptr_t base, uintptr_t rva, uint32_t id) noexcept {
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto fn = reinterpret_cast<uintptr_t (*)(uint32_t)>(base + rva);
         return fn(id);
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return 0u;
     }
 #endif
@@ -642,12 +652,12 @@ uintptr_t seh_call_u32_to_ptr(uintptr_t base, uintptr_t rva, uint32_t id) noexce
 
 uintptr_t seh_call_void_to_ptr(uintptr_t base, uintptr_t rva) noexcept {
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto fn = reinterpret_cast<uintptr_t (*)()>(base + rva);
         return fn();
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return 0u;
     }
 #endif
@@ -688,7 +698,7 @@ bool seh_submit_weapon_acquire(uintptr_t base,
     alignas(16) uint64_t empty_callback[13]{};
     uint32_t tx = invalid_tx;
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto resolve_ped =
             reinterpret_cast<void* (*)(const vise::NativeHandle*)>(base + kRvaPedResolve);
@@ -708,7 +718,7 @@ bool seh_submit_weapon_acquire(uintptr_t base,
         submit(reinterpret_cast<void*>(inv + 0x190u), &tx, &req, empty_callback);
         return tx != invalid_tx;
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 #endif
@@ -720,14 +730,14 @@ bool seh_read_vehicle_mod_part(uintptr_t base,
                                uint32_t* out_part) noexcept {
     *out_part = 0u;
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto fn = reinterpret_cast<void (*)(uint32_t*, uint32_t, uint32_t)>(
             base + kRvaVehicleModPartGet);
         fn(out_part, entity_id, category_hash);
         return true;
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         *out_part = 0u;
         return false;
     }
@@ -740,7 +750,7 @@ bool seh_read_vehicle_plate_text(uintptr_t base,
     std::memset(out_buf, 0, 9u);
     alignas(16) vise::NativeHandle veh_copy = vehicle;
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto resolve_veh =
             reinterpret_cast<uintptr_t (*)(const vise::NativeHandle*)>(base + kRvaVehicleResolve);
@@ -779,7 +789,7 @@ bool seh_read_vehicle_plate_text(uintptr_t base,
         out_buf[kMaxPlateTextLen] = '\0';
         return true;
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         std::memset(out_buf, 0, 9u);
         return false;
     }
@@ -793,7 +803,7 @@ bool seh_set_vehicle_plate_text(uintptr_t base,
     std::memset(out_decoded, 0, 9u);
     alignas(16) vise::NativeHandle veh_copy = vehicle;
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto resolve_veh =
             reinterpret_cast<uintptr_t (*)(const vise::NativeHandle*)>(base + kRvaVehicleResolve);
@@ -845,7 +855,7 @@ bool seh_set_vehicle_plate_text(uintptr_t base,
         }
         return true;
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         std::memset(out_decoded, 0, 9u);
         return false;
     }
@@ -911,12 +921,12 @@ uintptr_t read_tls_block(int32_t slot) noexcept {
 
 uintptr_t seh_call_program_getter(uintptr_t fn_addr, uintptr_t ctx) noexcept {
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto fn = reinterpret_cast<uintptr_t (*)(uintptr_t)>(fn_addr);
         return fn(ctx);
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return 0u;
     }
 #endif
@@ -925,13 +935,13 @@ uintptr_t seh_call_program_getter(uintptr_t fn_addr, uintptr_t ctx) noexcept {
 bool seh_pin_task(uintptr_t base, uint64_t holder[4], uintptr_t task) noexcept {
     std::memset(holder, 0, sizeof(uint64_t) * 4u);
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto pin_fn = reinterpret_cast<void (*)(void*, void*)>(base + kRvaTaskPin);
         pin_fn(holder, reinterpret_cast<void*>(task));
         return true;
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         std::memset(holder, 0, sizeof(uint64_t) * 4u);
         return false;
     }
@@ -940,13 +950,13 @@ bool seh_pin_task(uintptr_t base, uint64_t holder[4], uintptr_t task) noexcept {
 
 bool seh_unpin_task(uintptr_t base, uint64_t holder[4]) noexcept {
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
 #endif
         const auto unpin_fn = reinterpret_cast<void (*)(void*, void*)>(base + kRvaTaskUnpin);
         unpin_fn(holder, nullptr);
         return true;
 #if defined(_MSC_VER)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 #endif
@@ -1779,7 +1789,7 @@ bool seh_clear_ped_script_lock(uintptr_t base,
                                uint32_t owner_tid,
                                uint32_t cur_tid,
                                bool drain_all_script_locks) noexcept {
-    __try {
+    VISE_TRY {
         if (!is_readable_region(cped_ptr, 0x40u)) {
             return false;
         }
@@ -1837,7 +1847,7 @@ bool seh_clear_ped_script_lock(uintptr_t base,
             remove_fn(lock_table, lock_kind, pack_ped_lock_key(tids[i], kPedScriptLockSourceHash));
         }
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 }
@@ -4681,9 +4691,9 @@ bool seh_fp_write_rel32(uintptr_t addr, int32_t rel) noexcept {
     }
     bool ok = true;
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
         *static_cast<volatile int32_t*>(target) = rel;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         ok = false;
     }
 #else
@@ -4697,10 +4707,10 @@ bool seh_fp_write_rel32(uintptr_t addr, int32_t rel) noexcept {
 
 bool seh_fp_write_i32(uintptr_t addr, int32_t val) noexcept {
 #if defined(_MSC_VER)
-    __try {
+    VISE_TRY {
         *reinterpret_cast<volatile int32_t*>(addr) = val;
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } VISE_EXCEPT {
         return false;
     }
 #else

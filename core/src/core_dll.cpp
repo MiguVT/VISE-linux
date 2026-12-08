@@ -171,11 +171,23 @@ struct ReadTitleTlsContext {
 
 bool is_readable_addr(uintptr_t addr, std::size_t bytes) noexcept;
 
+#if defined(_WIN64) && !defined(_MSC_VER)
+static inline uintptr_t vise_read_gs_qword58() noexcept
+{
+    uintptr_t value = 0u;
+    __asm__ __volatile__("movq %%gs:0x58, %0" : "=r"(value));
+    return value;
+}
+#  define VISE_READ_GS_QWORD(offset) vise_read_gs_qword58()
+#elif defined(_MSC_VER)
+#  define VISE_READ_GS_QWORD(offset) __readgsqword(offset)
+#endif
+
 void read_title_tls_thunk(void* user)
 {
     auto& ctx = *static_cast<ReadTitleTlsContext*>(user);
-#if defined(_WIN64) && defined(_MSC_VER)
-    const auto* tls_array = reinterpret_cast<const uintptr_t*>(__readgsqword(0x58u));
+#if defined(_WIN64)
+    const auto* tls_array = reinterpret_cast<const uintptr_t*>(VISE_READ_GS_QWORD(0x58u));
     if (!tls_array)
         return;
     const uintptr_t slot0 = tls_array[0];
