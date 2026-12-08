@@ -1004,6 +1004,11 @@ void Dx12ImGuiOverlay::set_status_toggle_key(UINT vk) noexcept
     status_toggle_vk_.store(vk, std::memory_order_release);
 }
 
+void Dx12ImGuiOverlay::set_status_visible(bool visible) noexcept
+{
+    status_visible_.store(visible, std::memory_order_release);
+}
+
 void Dx12ImGuiOverlay::set_input_swallow(bool swallow) noexcept
 {
     swallow_keys_.store(swallow, std::memory_order_release);
