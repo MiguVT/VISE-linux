@@ -994,6 +994,11 @@ bool Dx12ImGuiOverlay::installed() const noexcept
     return installed_.load(std::memory_order_acquire);
 }
 
+void Dx12ImGuiOverlay::set_input_swallow(bool swallow) noexcept
+{
+    swallow_keys_.store(swallow, std::memory_order_release);
+}
+
 void Dx12ImGuiOverlay::set_visible(bool visible) noexcept
 {
     visible_.store(visible, std::memory_order_release);
@@ -2533,6 +2538,22 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
                                          WPARAM wparam,
                                          LPARAM lparam)
 {
+    if (swallow_keys_.load(std::memory_order_acquire)) {
+        switch (message) {
+            case WM_KEYDOWN:
+            case WM_KEYUP:
+            case WM_SYSKEYDOWN:
+            case WM_SYSKEYUP:
+            case WM_CHAR:
+            case WM_SYSCHAR:
+            case WM_DEADCHAR:
+            case WM_UNICHAR:
+                return 1;
+            default:
+                break;
+        }
+    }
+
     if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) {
         const bool is_repeat = (lparam & (static_cast<LPARAM>(1) << 30)) != 0;
         if (!is_repeat) {
