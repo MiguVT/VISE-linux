@@ -170,6 +170,10 @@ public:
     // While set, keyboard messages are swallowed before the game sees them (for
     // an overlay that owns input, e.g. a menu drawn by a plugin).
     void set_input_swallow(bool swallow) noexcept;
+
+    // While a plugin menu has a text field focused, printable keys are swallowed
+    // as well (the game must not receive what is being typed into the overlay).
+    void set_text_input_active(bool active) noexcept;
     void toggle_visible() noexcept;
     bool visible() const noexcept;
 
@@ -361,6 +365,7 @@ private:
     std::atomic<bool> renderer_ready_{false};
     std::atomic<bool> visible_{false};
     std::atomic<bool> swallow_keys_{false};
+    std::atomic<bool> text_input_active_{false};
     std::atomic<UINT> status_toggle_vk_{VK_HOME};
     std::atomic<bool> status_visible_{true};
     std::atomic<UINT> primary_toggle_vk_{VK_INSERT};

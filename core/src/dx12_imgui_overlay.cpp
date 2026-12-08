@@ -994,6 +994,11 @@ bool Dx12ImGuiOverlay::installed() const noexcept
     return installed_.load(std::memory_order_acquire);
 }
 
+void Dx12ImGuiOverlay::set_text_input_active(bool active) noexcept
+{
+    text_input_active_.store(active, std::memory_order_release);
+}
+
 void Dx12ImGuiOverlay::set_status_toggle_key(UINT vk) noexcept
 {
     status_toggle_vk_.store(vk, std::memory_order_release);
@@ -2560,7 +2565,14 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
             case WM_KEYUP:
             case WM_SYSKEYDOWN:
             case WM_SYSKEYUP: {
-                switch (static_cast<UINT>(wparam)) {
+                const UINT vk = static_cast<UINT>(wparam);
+                if (text_input_active_.load(std::memory_order_relaxed) &&
+                    ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z') ||
+                     (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) || vk == VK_SPACE ||
+                     (vk >= VK_OEM_1 && vk <= VK_OEM_3) || (vk >= VK_OEM_4 && vk <= VK_OEM_7))) {
+                    return 1;
+                }
+                switch (vk) {
                     case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT:
                     case 'W': case 'A': case 'S': case 'D':
                     case VK_RETURN: case VK_SPACE: case VK_TAB:
