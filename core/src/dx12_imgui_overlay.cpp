@@ -2331,8 +2331,11 @@ HRESULT Dx12ImGuiOverlay::render_imgui_frame() noexcept
         ImGui_ImplWin32_NewFrame();
 
         ImGuiIO& io = ImGui::GetIO();
+        // The status window needs the pointer to be usable; plugin menus that do
+        // not use the mouse leave cursor_visible_ off.
         io.MouseDrawCursor = visible_.load(std::memory_order_acquire) &&
-                             cursor_visible_.load(std::memory_order_acquire);
+                             (status_visible_.load(std::memory_order_acquire) ||
+                              cursor_visible_.load(std::memory_order_acquire));
         const uint32_t target_w = width_.load(std::memory_order_relaxed);
         const uint32_t target_h = height_.load(std::memory_order_relaxed);
 

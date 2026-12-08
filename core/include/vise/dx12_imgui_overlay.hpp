@@ -374,7 +374,7 @@ private:
     std::atomic<bool> visible_{false};
     std::atomic<bool> swallow_keys_{false};
     std::atomic<bool> text_input_active_{false};
-    std::atomic<bool> cursor_visible_{true};
+    std::atomic<bool> cursor_visible_{false};
     std::atomic<UINT> status_toggle_vk_{0u};
     std::atomic<bool> status_visible_{true};
     std::atomic<UINT> primary_toggle_vk_{VK_INSERT};
