@@ -102,8 +102,9 @@ bool OverlayDx12::start(MenuUi* ui,
     std::filesystem::path exe_dir;
     {
         wchar_t path[MAX_PATH]{};
-        const DWORD len = GetModuleFileNameW(nullptr, path, MAX_PATH);
-        if (len > 0 && len < MAX_PATH) {
+        const DWORD cap = static_cast<DWORD>(MAX_PATH);
+        const DWORD len = GetModuleFileNameW(nullptr, path, cap);
+        if (len > 0u && len < cap) {
             exe_dir = std::filesystem::path(path).parent_path();
         }
     }
