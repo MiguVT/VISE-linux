@@ -115,6 +115,32 @@ private:
     bool raw_available_ = false;
 };
 
+// Printable character for a virtual key, as the D3D11 overlay's filter does.
+char filter_char_for(int vk, bool shift) noexcept {
+    if (vk >= 'A' && vk <= 'Z') {
+        return shift ? static_cast<char>(vk) : static_cast<char>(vk + ('a' - 'A'));
+    }
+    if (vk >= '0' && vk <= '9' && !shift) {
+        return static_cast<char>(vk);
+    }
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9 && !shift) {
+        return static_cast<char>('0' + (vk - VK_NUMPAD0));
+    }
+    switch (vk) {
+        case VK_SPACE: return ' ';
+        case VK_OEM_MINUS: return shift ? '_' : '-';
+        case VK_OEM_PERIOD: return shift ? '>' : '.';
+        case VK_OEM_COMMA: return shift ? '<' : ',';
+        case VK_OEM_1: return shift ? ':' : ';';
+        case VK_OEM_2: return shift ? '?' : '/';
+        case VK_OEM_7: return shift ? '"' : '\'';
+        case VK_OEM_4: return shift ? '{' : '[';
+        case VK_OEM_6: return shift ? '}' : ']';
+        case VK_OEM_5: return shift ? '|' : '\\';
+        default: return '\0';
+    }
+}
+
 // One key: true on the frame it goes down, then every `repeat_ms` while held.
 struct RepeatKey {
     bool was_down = false;
@@ -144,6 +170,10 @@ struct NavKeys {
     RepeatKey select;
     RepeatKey back;
     RepeatKey secondary;
+    RepeatKey page_up;
+    RepeatKey page_down;
+    RepeatKey home;
+    RepeatKey end;
     RepeatKey pad_up;
     RepeatKey pad_down;
     RepeatKey pad_left;
@@ -152,6 +182,7 @@ struct NavKeys {
     void reset() noexcept {
         up.reset(); down.reset(); left.reset(); right.reset();
         select.reset(); back.reset(); secondary.reset();
+        page_up.reset(); page_down.reset(); home.reset(); end.reset();
         pad_up.reset(); pad_down.reset(); pad_left.reset(); pad_right.reset();
     }
 };
@@ -278,6 +309,7 @@ void OverlayDx12::render() {
     const MenuSettings cfg = ui_->settings();
     const bool menu_open = ui_->is_open();
     overlay_->set_input_swallow(menu_open);
+    overlay_->set_text_input_active(menu_open && ui_->is_filter_active());
     const int toggle_vk = cfg.toggle_vk > 0 ? cfg.toggle_vk : VK_F4;
     if (keys.toggle.poll(key_down(toggle_vk) || key_down(VK_INSERT), now_ms, 0)) {
         ui_->toggle_open();
@@ -302,11 +334,77 @@ void OverlayDx12::render() {
         if (keys.back.poll(key_down(VK_ESCAPE) || key_down(VK_BACK), now_ms, 0)) {
             ui_->nav_back();
         }
-        if (keys.secondary.poll(key_down(VK_TAB), now_ms, 0)) {
+        if (keys.secondary.poll(key_down(VK_TAB) || key_down(VK_F7), now_ms, 0)) {
             ui_->nav_secondary();
+        }
+        if (keys.page_up.poll(key_down(VK_PRIOR), now_ms, 140)) {
+            ui_->nav_page_up();
+        }
+        if (keys.page_down.poll(key_down(VK_NEXT), now_ms, 140)) {
+            ui_->nav_page_down();
+        }
+        if (keys.home.poll(key_down(VK_HOME), now_ms, 0)) {
+            ui_->nav_home();
+        }
+        if (keys.end.poll(key_down(VK_END), now_ms, 0)) {
+            ui_->nav_end();
         }
     } else {
         keys.reset();
+    }
+
+    // Search: '/' or Ctrl+F opens the filter, typed characters go to the menu,
+    // Escape/Enter closes it. The game never sees the typed characters.
+    static bool key_was_down[256]{};
+    auto pressed_once = [&](int vk) {
+        const bool down = key_down(vk);
+        const bool edge = down && !key_was_down[vk & 0xFF];
+        key_was_down[vk & 0xFF] = down;
+        return edge;
+    };
+    const bool shift = key_down(VK_SHIFT);
+    const bool ctrl = key_down(VK_CONTROL) || key_down(VK_LCONTROL) || key_down(VK_RCONTROL);
+    if (ui_->is_filter_active()) {
+        for (int vk = 0x30; vk <= 0x5A; ++vk) {
+            if (pressed_once(vk)) {
+                const char ch = filter_char_for(vk, shift);
+                if (ch != '\0') {
+                    ui_->filter_push_char(ch);
+                }
+            }
+        }
+        for (int vk : {VK_SPACE, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_COMMA, VK_OEM_1,
+                       VK_OEM_2, VK_OEM_7, VK_OEM_4, VK_OEM_6, VK_OEM_5}) {
+            if (pressed_once(vk)) {
+                const char ch = filter_char_for(vk, shift);
+                if (ch != '\0') {
+                    ui_->filter_push_char(ch);
+                }
+            }
+        }
+        for (int vk = VK_NUMPAD0; vk <= VK_NUMPAD9; ++vk) {
+            if (pressed_once(vk)) {
+                const char ch = filter_char_for(vk, shift);
+                if (ch != '\0') {
+                    ui_->filter_push_char(ch);
+                }
+            }
+        }
+        if (pressed_once(VK_BACK)) {
+            ui_->filter_backspace();
+        }
+        if (pressed_once(VK_RETURN)) {
+            ui_->end_filter(false);
+        }
+        if (pressed_once(VK_ESCAPE)) {
+            ui_->end_filter(true);
+        }
+    } else if (ui_->is_open()) {
+        const bool slash = pressed_once(VK_OEM_2) && !shift && !ctrl;
+        const bool ctrl_f = ctrl && pressed_once('F');
+        if ((slash || ctrl_f) && ui_->is_page_searchable()) {
+            ui_->begin_filter();
+        }
     }
 
     // Gamepad: RB + D-pad Left / RB + A / LB + D-pad Left (MenuSettings' combo)
