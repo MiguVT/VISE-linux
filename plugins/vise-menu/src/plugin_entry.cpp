@@ -1,5 +1,5 @@
 #include "menu_ui.hpp"
-#include "overlay_dx12.hpp"
+#include "menu_overlay.hpp"
 #include "plugin_menu_registry.hpp"
 #include "trainer.hpp"
 
@@ -20,7 +20,7 @@ struct PluginRuntime {
 
     vise_menu::Trainer trainer;
     vise_menu::MenuUi ui;
-    vise_menu::OverlayDx12 overlay;
+    vise_menu::MenuOverlay overlay;
 
     // Cross-thread bridge: script thread queues toasts/settings; overlay thread drains
     // them inside the hud_provider callback right before MenuUi::render().
@@ -119,9 +119,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 
             rt->overlay_started = rt->overlay.start(&rt->ui, std::move(hud_provider), std::move(on_quick_waypoint));
             if (rt->overlay_started) {
-                api.log(VISE_LOG_INFO, "vise-menu loaded (live DX12 overlay active; press F4 or Insert)");
+                api.log(VISE_LOG_INFO, std::string("vise-menu loaded (live ") + rt->overlay.backend() + " overlay active; press F4 or Insert)");
             } else {
-                api.log(VISE_LOG_WARN, "vise-menu loaded (live natives active, DX12 overlay failed to start)");
+                api.log(VISE_LOG_WARN, "vise-menu loaded (live natives active, overlay failed to start)");
             }
         } else {
             api.log(VISE_LOG_INFO, "vise-menu loaded (offline mode; overlay suppressed)");
