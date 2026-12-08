@@ -1476,6 +1476,11 @@ uint32_t Dx12ImGuiOverlay::load_font(const std::string& relative_path, float siz
 #endif
 }
 
+ImFont* Dx12ImGuiOverlay::custom_font(uint32_t font_id)
+{
+    return reinterpret_cast<ImFont*>(find_custom_font(font_id));
+}
+
 void* Dx12ImGuiOverlay::find_custom_font(uint32_t font_id)
 {
     if (font_id == 0u)
@@ -2275,8 +2280,19 @@ HRESULT Dx12ImGuiOverlay::render_imgui_frame() noexcept
         io.MouseDrawCursor = visible_.load(std::memory_order_acquire);
         const uint32_t target_w = width_.load(std::memory_order_relaxed);
         const uint32_t target_h = height_.load(std::memory_order_relaxed);
-        if (target_w > 0u && target_h > 0u) {
-            io.DisplaySize = ImVec2(static_cast<float>(target_w), static_cast<float>(target_h));
+
+        // ImGui_ImplWin32_NewFrame leaves io.DisplaySize at the window's client
+        // size and feeds the mouse in that space. When the swap chain is larger
+        // (larp runs the title at 3840x2160 and presents it to a 1080p window),
+        // keep that smaller design space for layout and input, then scale the
+        // draw data up onto the real surface below. Overriding DisplaySize with
+        // the surface here instead put every window, the HUD and the cursor in
+        // the top-left quarter.
+        float ui_scale = 1.0f;
+        if (target_w > 0u && target_h > 0u && io.DisplaySize.y > 1.0f) {
+            const float sx = static_cast<float>(target_w) / io.DisplaySize.x;
+            const float sy = static_cast<float>(target_h) / io.DisplaySize.y;
+            ui_scale = std::max(1.0f, std::min(sx, sy));
         }
 
         ImGui::NewFrame();
@@ -2285,7 +2301,28 @@ HRESULT Dx12ImGuiOverlay::render_imgui_frame() noexcept
         ImGui::Render();
         imgui_in_frame_ = false;
 
-        ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), command_list_.Get());
+        ImDrawData* draw_data = ImGui::GetDrawData();
+        if (draw_data != nullptr && ui_scale > 1.001f) {
+            for (int list = 0; list < draw_data->CmdListsCount; ++list) {
+                ImDrawList* cmd_list = draw_data->CmdLists[list];
+                for (ImDrawVert& v : cmd_list->VtxBuffer) {
+                    v.pos.x *= ui_scale;
+                    v.pos.y *= ui_scale;
+                }
+                for (ImDrawCmd& cmd : cmd_list->CmdBuffer) {
+                    cmd.ClipRect.x *= ui_scale;
+                    cmd.ClipRect.y *= ui_scale;
+                    cmd.ClipRect.z *= ui_scale;
+                    cmd.ClipRect.w *= ui_scale;
+                }
+            }
+            draw_data->DisplaySize =
+                ImVec2(static_cast<float>(target_w), static_cast<float>(target_h));
+            draw_data->DisplayPos = ImVec2(0.0f, 0.0f);
+            draw_data->FramebufferScale = ImVec2(1.0f, 1.0f);
+        }
+
+        ImGui_ImplDX12_RenderDrawData(draw_data, command_list_.Get());
     }
 
     D3D12_RESOURCE_BARRIER to_present{};

@@ -32,6 +32,7 @@
 #include <wrl/client.h>
 
 struct ImGuiContext;
+struct ImFont;
 struct ImGui_ImplDX12_InitInfo;
 
 namespace vise::core {
@@ -195,6 +196,10 @@ public:
     void measure_text(const char* text, uint32_t font_id, float* out_w, float* out_h);
     void draw_text_ex(float x, float y, const char* text,
                       float r, float g, float b, float a, uint32_t font_id);
+
+    // ImFont* registered under a handle from load_font(), or null until the atlas
+    // has been rebuilt. Valid while the overlay's ImGui context is current.
+    ImFont* custom_font(uint32_t font_id);
 
 private:
     struct FrameSlot {
