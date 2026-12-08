@@ -2189,6 +2189,14 @@ void Dx12ImGuiOverlay::draw_overlay_ui() noexcept
             reported_buffer_count_.load(std::memory_order_relaxed),
             static_cast<unsigned long long>(frames_rendered_.load(std::memory_order_relaxed)));
 
+        if (ui_scale_ > 1.001f) {
+            const ImGuiIO& io = ImGui::GetIO();
+            ImGui::TextDisabled("UI: %ux%u layout, scaled x%.2f onto the backbuffer",
+                                static_cast<unsigned>(io.DisplaySize.x),
+                                static_cast<unsigned>(io.DisplaySize.y),
+                                static_cast<double>(ui_scale_));
+        }
+
         ImGui::Separator();
 
         if (core != nullptr) {
@@ -2307,6 +2315,7 @@ HRESULT Dx12ImGuiOverlay::render_imgui_frame() noexcept
             const float sy = static_cast<float>(target_h) / io.DisplaySize.y;
             ui_scale = std::max(1.0f, std::min(sx, sy));
         }
+        ui_scale_ = ui_scale;
 
         ImGui::NewFrame();
         imgui_in_frame_ = true;
