@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <algorithm>
 #include <cmath>
@@ -544,7 +545,22 @@ bool OverlayDx12::start(MenuUi* ui,
     // MenuUi owns the open/closed state and draws nothing when closed, so the
     // overlay itself stays visible; Insert still toggles it as an escape hatch.
     overlay_->set_toggle_keys(0, 0);
-    overlay_->set_status_toggle_key(VK_HOME);
+
+    // Optional, off by default: a key that hides the overlay's status window.
+    // "VISE_STATUS_TOGGLE_VK" takes a VK name (e.g. HOME) or a number.
+    if (const char* key = std::getenv("VISE_STATUS_TOGGLE_VK")) {
+        UINT vk = 0u;
+        if (_stricmp(key, "HOME") == 0) {
+            vk = VK_HOME;
+        } else if (_stricmp(key, "END") == 0) {
+            vk = VK_END;
+        } else if (_stricmp(key, "INSERT") == 0) {
+            vk = VK_INSERT;
+        } else {
+            vk = static_cast<UINT>(std::strtoul(key, nullptr, 10));
+        }
+        overlay_->set_status_toggle_key(vk);
+    }
     overlay_->set_visible(true);
 
     running_.store(true, std::memory_order_release);
