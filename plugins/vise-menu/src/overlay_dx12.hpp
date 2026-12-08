@@ -3,6 +3,7 @@
 #include "menu_ui.hpp"
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -50,7 +51,7 @@ private:
     std::unique_ptr<vise::core::Dx12ImGuiOverlay> overlay_;
     std::atomic<bool> running_{false};
 
-    bool fonts_requested_ = false;
+    float font_density_ = 0.0f;
     std::uint32_t font_body_ = 0u;
     std::uint32_t font_bold_ = 0u;
     std::uint32_t font_title_ = 0u;
