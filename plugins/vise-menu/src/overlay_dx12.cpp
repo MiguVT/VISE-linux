@@ -649,7 +649,6 @@ void OverlayDx12::render() {
     const MenuSettings cfg = ui_->settings();
     const bool menu_open = ui_->is_open();
     overlay_->set_input_swallow(menu_open);
-    overlay_->set_cursor_visible(menu_open);
     overlay_->set_text_input_active(menu_open && ui_->is_filter_active());
     static HostKeyIatGuard host_keys;
     host_keys.update(menu_open, menu_open && ui_->is_filter_active());
