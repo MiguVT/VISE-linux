@@ -160,14 +160,26 @@ void OverlayDx12::render() {
         return;
     }
 
+    ImGuiIO& io = ImGui::GetIO();
+
     if (!fonts_requested_) {
         fonts_requested_ = true;
-        font_body_ = overlay_->load_font("LiberationSans-Regular.ttf", 17.0f);
-        font_bold_ = overlay_->load_font("LiberationSans-Bold.ttf", 17.0f);
-        font_title_ = overlay_->load_font("LiberationSans-Bold.ttf", 30.0f);
+        // Rasterise at the density the draw data is scaled by, so 17/30 px text
+        // stays sharp when the UI fills a larger swap chain.
+        const auto font_stats = overlay_->stats();
+        float density = 1.0f;
+        if (font_stats.height > 0u && io.DisplaySize.y > 1.0f) {
+            density = static_cast<float>(font_stats.height) / io.DisplaySize.y;
+        }
+        if (!(density > 1.0f)) {
+            density = 1.0f;
+        } else if (density > 4.0f) {
+            density = 4.0f;
+        }
+        font_body_ = overlay_->load_font("LiberationSans-Regular.ttf", 17.0f, density);
+        font_bold_ = overlay_->load_font("LiberationSans-Bold.ttf", 17.0f, density);
+        font_title_ = overlay_->load_font("LiberationSans-Bold.ttf", 30.0f, density);
     }
-
-    ImGuiIO& io = ImGui::GetIO();
 
     // Keyboard / gamepad navigation, once per frame, from the same thread that
     // presents (safe for GetAsyncKeyState and MenuUi).

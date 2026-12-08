@@ -190,7 +190,8 @@ public:
 
     // Registers a .ttf/.otf under the asset root. Handle is 1-based. The atlas
     // rebuilds on the render thread before the next NewFrame. 0 means rejected.
-    uint32_t load_font(const std::string& relative_path, float size_px);
+    uint32_t load_font(const std::string& relative_path, float size_px,
+                       float rasterizer_density = 1.0f);
     int push_font(uint32_t font_id);
     void pop_font();
     void measure_text(const char* text, uint32_t font_id, float* out_w, float* out_h);
@@ -336,6 +337,7 @@ private:
         uint32_t handle = 0;
         std::string canonical_utf8;
         float size_px = 0.0f;
+        float rasterizer_density = 1.0f;
         void* font_ptr = nullptr;
         bool loaded = false;
         bool failed = false;

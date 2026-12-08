@@ -1438,7 +1438,8 @@ bool resolve_font_file(const std::filesystem::path& asset_root,
 } // namespace
 #endif
 
-uint32_t Dx12ImGuiOverlay::load_font(const std::string& relative_path, float size_px)
+uint32_t Dx12ImGuiOverlay::load_font(const std::string& relative_path, float size_px,
+                                     float rasterizer_density)
 {
 #if !(defined(VISE_HAS_IMGUI_OVERLAY) && VISE_HAS_IMGUI_OVERLAY)
     (void)relative_path;
@@ -1448,6 +1449,13 @@ uint32_t Dx12ImGuiOverlay::load_font(const std::string& relative_path, float siz
     const float rounded = normalize_font_px(size_px);
     if (rounded == 0.0f)
         return 0u;
+    // >1 rasterises the glyphs at that multiple of size_px without changing
+    // layout metrics: crisp text when the draw data is later scaled up.
+    float density = rasterizer_density;
+    if (!std::isfinite(density) || density < 0.5f)
+        density = 1.0f;
+    if (density > 4.0f)
+        density = 4.0f;
     std::filesystem::path target;
     if (!resolve_font_file(asset_root_, relative_path, target))
         return 0u;
@@ -1461,7 +1469,8 @@ uint32_t Dx12ImGuiOverlay::load_font(const std::string& relative_path, float siz
 
     std::lock_guard<std::mutex> lock(font_mutex_);
     for (const FontEntry& entry : fonts_) {
-        if (entry.canonical_utf8 == key && std::fabs(entry.size_px - rounded) < 0.01f)
+        if (entry.canonical_utf8 == key && std::fabs(entry.size_px - rounded) < 0.01f &&
+            std::fabs(entry.rasterizer_density - density) < 0.01f)
             return entry.handle;
     }
     if (fonts_.size() >= max_custom_fonts)
@@ -1470,6 +1479,7 @@ uint32_t Dx12ImGuiOverlay::load_font(const std::string& relative_path, float siz
     entry.handle = static_cast<uint32_t>(fonts_.size() + 1u);
     entry.canonical_utf8 = key;
     entry.size_px = rounded;
+    entry.rasterizer_density = density;
     fonts_.push_back(std::move(entry));
     fonts_dirty_ = true;
     return fonts_.back().handle;
@@ -1620,7 +1630,10 @@ void Dx12ImGuiOverlay::rebuild_custom_fonts()
                 entry.failed = true;
                 continue;
             }
-            ImFont* font = io.Fonts->AddFontFromMemoryTTF(owned, font_bytes, entry.size_px);
+            ImFontConfig font_config{};
+            font_config.RasterizerDensity = entry.rasterizer_density;
+            ImFont* font =
+                io.Fonts->AddFontFromMemoryTTF(owned, font_bytes, entry.size_px, &font_config);
             if (font == nullptr) {
                 entry.failed = true;
                 continue;
