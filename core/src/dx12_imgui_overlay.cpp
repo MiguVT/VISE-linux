@@ -2005,6 +2005,10 @@ HRESULT Dx12ImGuiOverlay::initialize_renderer(IDXGISwapChain3* swap_chain,
         io.IniFilename = nullptr;
         io.LogFilename = nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        // The overlay never needs the OS pointer: it draws its own when a menu is
+        // open, and the game owns the cursor otherwise. Without this the backend
+        // answers WM_SETCURSOR and the runner's hidden pointer reappears.
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
         apply_vise_dark_theme();
 
         if (!ImGui_ImplWin32_Init(sc_desc.OutputWindow)) {
