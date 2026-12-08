@@ -570,6 +570,16 @@ bool OverlayDx12::start(MenuUi* ui,
 }
 
 void OverlayDx12::stop() {
+    if (g_pad != nullptr) {
+        g_pad->set_suppress_mask(0u);
+        g_pad->vibrate(0, 0);
+        g_pad = nullptr;
+    }
+    g_pulse_until_ms = 0u;
+    if (overlay_) {
+        overlay_->set_input_swallow(false);
+        overlay_->set_text_input_active(false);
+    }
     if (!running_.exchange(false, std::memory_order_acq_rel)) {
         // Still release a half-installed overlay, if any.
         if (overlay_) {
@@ -607,10 +617,22 @@ void OverlayDx12::render() {
             density = 4.0f;
         }
         if (std::fabs(density - font_density_) > 0.01f) {
-            font_body_ = overlay_->load_font("LiberationSans-Regular.ttf", 17.0f, density);
-            font_bold_ = overlay_->load_font("LiberationSans-Bold.ttf", 17.0f, density);
-            font_title_ = overlay_->load_font("LiberationSans-Bold.ttf", 30.0f, density);
-            font_density_ = density;
+            const auto body = overlay_->load_font("LiberationSans-Regular.ttf", 17.0f, density);
+            const auto bold = overlay_->load_font("LiberationSans-Bold.ttf", 17.0f, density);
+            const auto title = overlay_->load_font("LiberationSans-Bold.ttf", 30.0f, density);
+            if (body != 0u) {
+                font_body_ = body;
+            }
+            if (bold != 0u) {
+                font_bold_ = bold;
+            }
+            if (title != 0u) {
+                font_title_ = title;
+            }
+            // Only remember a density that fully registered, so a failure retries.
+            if (body != 0u && bold != 0u && title != 0u) {
+                font_density_ = density;
+            }
         }
     }
 
@@ -635,7 +657,7 @@ void OverlayDx12::render() {
         ui_->toggle_open();
     }
 
-    if (ui_->is_open()) {
+    if (ui_->is_open() && !ui_->is_filter_active()) {
         if (keys.up.poll(key_down(VK_UP) || key_down('W'), now_ms, 140)) {
             g_last_input_was_gamepad = false;
             ui_->nav_up();
