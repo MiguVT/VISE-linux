@@ -994,6 +994,11 @@ bool Dx12ImGuiOverlay::installed() const noexcept
     return installed_.load(std::memory_order_acquire);
 }
 
+void Dx12ImGuiOverlay::set_status_toggle_key(UINT vk) noexcept
+{
+    status_toggle_vk_.store(vk, std::memory_order_release);
+}
+
 void Dx12ImGuiOverlay::set_input_swallow(bool swallow) noexcept
 {
     swallow_keys_.store(swallow, std::memory_order_release);
@@ -2088,6 +2093,9 @@ HRESULT Dx12ImGuiOverlay::recreate_render_targets() noexcept
 void Dx12ImGuiOverlay::draw_overlay_ui() noexcept
 {
 #if defined(VISE_HAS_IMGUI_OVERLAY) && VISE_HAS_IMGUI_OVERLAY
+    if (!status_visible_.load(std::memory_order_acquire)) {
+        return;
+    }
     Dx12OverlayStatus status_snapshot{};
     StatusProvider provider;
     RenderCallback c_callback = nullptr;
@@ -2539,16 +2547,31 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
                                          LPARAM lparam)
 {
     if (swallow_keys_.load(std::memory_order_acquire)) {
+        // Only the keys an open menu owns: arrows/WASD, Enter, Space, Tab,
+        // Backspace, Escape and the page/home/end keys. Toggle keys, F9/F10 and
+        // everything else still reach the game.
         switch (message) {
-            case WM_KEYDOWN:
-            case WM_KEYUP:
-            case WM_SYSKEYDOWN:
-            case WM_SYSKEYUP:
             case WM_CHAR:
             case WM_SYSCHAR:
             case WM_DEADCHAR:
             case WM_UNICHAR:
                 return 1;
+            case WM_KEYDOWN:
+            case WM_KEYUP:
+            case WM_SYSKEYDOWN:
+            case WM_SYSKEYUP: {
+                switch (static_cast<UINT>(wparam)) {
+                    case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT:
+                    case 'W': case 'A': case 'S': case 'D':
+                    case VK_RETURN: case VK_SPACE: case VK_TAB:
+                    case VK_BACK: case VK_ESCAPE:
+                    case VK_PRIOR: case VK_NEXT: case VK_HOME: case VK_END:
+                        return 1;
+                    default:
+                        break;
+                }
+                break;
+            }
             default:
                 break;
         }
@@ -2560,6 +2583,12 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
             const UINT primary = primary_toggle_vk_.load(std::memory_order_relaxed);
             const UINT secondary = secondary_toggle_vk_.load(std::memory_order_relaxed);
             const UINT vk = static_cast<UINT>(wparam);
+            const UINT status_key = status_toggle_vk_.load(std::memory_order_relaxed);
+            if (status_key != 0u && vk == status_key) {
+                status_visible_.store(!status_visible_.load(std::memory_order_relaxed),
+                                      std::memory_order_release);
+                return 1;
+            }
             if ((primary != 0u && vk == primary) || (secondary != 0u && vk == secondary)) {
                 toggle_visible();
                 return 0;

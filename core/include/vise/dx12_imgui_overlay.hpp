@@ -175,6 +175,10 @@ public:
 
     void set_toggle_keys(UINT primary_vk, UINT secondary_vk = VK_F2) noexcept;
 
+    // Key that shows/hides the overlay's own status window (the plugin menus keep
+    // drawing). VK_HOME by default.
+    void set_status_toggle_key(UINT vk) noexcept;
+
     void set_status(const Dx12OverlayStatus& status);
     void set_status_provider(StatusProvider provider);
 
@@ -357,6 +361,8 @@ private:
     std::atomic<bool> renderer_ready_{false};
     std::atomic<bool> visible_{false};
     std::atomic<bool> swallow_keys_{false};
+    std::atomic<UINT> status_toggle_vk_{VK_HOME};
+    std::atomic<bool> status_visible_{true};
     std::atomic<UINT> primary_toggle_vk_{VK_INSERT};
     std::atomic<UINT> secondary_toggle_vk_{VK_F2};
 

@@ -62,6 +62,7 @@ public:
             }
             get_state_ = reinterpret_cast<XInputGetStateFn>(
                 GetProcAddress(module_, "vise_xinput_get_raw_state"));
+            raw_available_ = get_state_ != nullptr;
             if (get_state_ == nullptr) {
                 get_state_ = reinterpret_cast<XInputGetStateFn>(
                     GetProcAddress(module_, "XInputGetState"));
@@ -86,7 +87,9 @@ public:
     // Hides the given buttons from the game's XInputGetState (the VISE proxy
     // keeps them visible to poll() through its raw-state export).
     void set_suppress_mask(std::uint16_t mask) const {
-        if (set_suppress_mask_ != nullptr) {
+        // Only when the raw reader exists: otherwise the mask would hide the
+        // buttons from the menu too.
+        if (set_suppress_mask_ != nullptr && raw_available_) {
             set_suppress_mask_(mask);
         }
     }
@@ -109,6 +112,7 @@ private:
     HMODULE module_ = nullptr;
     XInputGetStateFn get_state_ = nullptr;
     XInputSetSuppressMaskFn set_suppress_mask_ = nullptr;
+    bool raw_available_ = false;
 };
 
 // One key: true on the frame it goes down, then every `repeat_ms` while held.
@@ -209,6 +213,7 @@ bool OverlayDx12::start(MenuUi* ui,
     // MenuUi owns the open/closed state and draws nothing when closed, so the
     // overlay itself stays visible; Insert still toggles it as an escape hatch.
     overlay_->set_toggle_keys(0, 0);
+    overlay_->set_status_toggle_key(VK_HOME);
     overlay_->set_visible(true);
 
     running_.store(true, std::memory_order_release);
@@ -358,7 +363,8 @@ void OverlayDx12::render() {
         }
     }
     // Keep the game from also acting on the menu's buttons.
-    static constexpr WORD kMenuButtons = 0x000Fu | 0x0030u | 0x0300u | 0xF000u;
+    // Same set the D3D11 overlay hides: d-pad, A, B, X.
+    static constexpr WORD kMenuButtons = 0x000Fu | 0x1000u | 0x2000u | 0x4000u;
     pad.set_suppress_mask(menu_open ? kMenuButtons : 0u);
     pad_previous = pad_mask;
 
