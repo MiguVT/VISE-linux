@@ -188,7 +188,7 @@ void read_title_tls_thunk(void* user)
     auto& ctx = *static_cast<ReadTitleTlsContext*>(user);
 #if defined(_WIN64)
     const auto* tls_array = reinterpret_cast<const uintptr_t*>(VISE_READ_GS_QWORD(0x58u));
-    if (!tls_array)
+    if (!tls_array || !is_readable_addr(reinterpret_cast<uintptr_t>(tls_array), sizeof(uintptr_t)))
         return;
     const uintptr_t slot0 = tls_array[0];
     if (slot0 == 0u)

@@ -2253,7 +2253,7 @@ void Dx12ImGuiOverlay::draw_overlay_ui() noexcept
     }
 
     if (show_status && !open)
-        visible_.store(false, std::memory_order_release);
+        status_visible_.store(false, std::memory_order_release);
 #endif
 }
 
@@ -2334,10 +2334,15 @@ HRESULT Dx12ImGuiOverlay::render_imgui_frame() noexcept
         // the surface here instead put every window, the HUD and the cursor in
         // the top-left quarter.
         float ui_scale = 1.0f;
-        if (target_w > 0u && target_h > 0u && io.DisplaySize.y > 1.0f) {
+        if (target_w > 0u && target_h > 0u && io.DisplaySize.x > 1.0f && io.DisplaySize.y > 1.0f) {
             const float sx = static_cast<float>(target_w) / io.DisplaySize.x;
             const float sy = static_cast<float>(target_h) / io.DisplaySize.y;
-            ui_scale = std::max(1.0f, std::min(sx, sy));
+            ui_scale = std::min(sx, sy);
+            if (!(ui_scale > 0.25f)) {
+                ui_scale = 0.25f;
+            } else if (ui_scale > 4.0f) {
+                ui_scale = 4.0f;
+            }
         }
         ui_scale_ = ui_scale;
 
@@ -2348,7 +2353,7 @@ HRESULT Dx12ImGuiOverlay::render_imgui_frame() noexcept
         imgui_in_frame_ = false;
 
         ImDrawData* draw_data = ImGui::GetDrawData();
-        if (draw_data != nullptr && ui_scale > 1.001f) {
+        if (draw_data != nullptr && std::fabs(ui_scale - 1.0f) > 0.001f) {
             for (int list = 0; list < draw_data->CmdListsCount; ++list) {
                 ImDrawList* cmd_list = draw_data->CmdLists[list];
                 for (ImDrawVert& v : cmd_list->VtxBuffer) {
@@ -2557,6 +2562,15 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
                                          WPARAM wparam,
                                          LPARAM lparam)
 {
+    if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) {
+        const UINT status_key = status_toggle_vk_.load(std::memory_order_relaxed);
+        if (status_key != 0u && static_cast<UINT>(wparam) == status_key) {
+            status_visible_.store(!status_visible_.load(std::memory_order_relaxed),
+                                  std::memory_order_release);
+            return 1;
+        }
+    }
+
     if (swallow_keys_.load(std::memory_order_acquire)) {
         // Only the keys an open menu owns: arrows/WASD, Enter, Space, Tab,
         // Backspace, Escape and the page/home/end keys. Toggle keys, F9/F10 and
@@ -2601,12 +2615,6 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
             const UINT primary = primary_toggle_vk_.load(std::memory_order_relaxed);
             const UINT secondary = secondary_toggle_vk_.load(std::memory_order_relaxed);
             const UINT vk = static_cast<UINT>(wparam);
-            const UINT status_key = status_toggle_vk_.load(std::memory_order_relaxed);
-            if (status_key != 0u && vk == status_key) {
-                status_visible_.store(!status_visible_.load(std::memory_order_relaxed),
-                                      std::memory_order_release);
-                return 1;
-            }
             if ((primary != 0u && vk == primary) || (secondary != 0u && vk == secondary)) {
                 toggle_visible();
                 return 0;
