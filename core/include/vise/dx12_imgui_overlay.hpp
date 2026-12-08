@@ -171,6 +171,10 @@ public:
     // an overlay that owns input, e.g. a menu drawn by a plugin).
     void set_input_swallow(bool swallow) noexcept;
 
+    // Whether the overlay draws ImGui's software mouse cursor. Defaults to true
+    // for the status window; a plugin menu can turn it on only while it is open.
+    void set_cursor_visible(bool visible) noexcept;
+
     // While a plugin menu has a text field focused, printable keys are swallowed
     // as well (the game must not receive what is being typed into the overlay).
     void set_text_input_active(bool active) noexcept;
@@ -370,6 +374,7 @@ private:
     std::atomic<bool> visible_{false};
     std::atomic<bool> swallow_keys_{false};
     std::atomic<bool> text_input_active_{false};
+    std::atomic<bool> cursor_visible_{true};
     std::atomic<UINT> status_toggle_vk_{0u};
     std::atomic<bool> status_visible_{true};
     std::atomic<UINT> primary_toggle_vk_{VK_INSERT};
