@@ -2103,9 +2103,6 @@ HRESULT Dx12ImGuiOverlay::recreate_render_targets() noexcept
 void Dx12ImGuiOverlay::draw_overlay_ui() noexcept
 {
 #if defined(VISE_HAS_IMGUI_OVERLAY) && VISE_HAS_IMGUI_OVERLAY
-    if (!status_visible_.load(std::memory_order_acquire)) {
-        return;
-    }
     Dx12OverlayStatus status_snapshot{};
     StatusProvider provider;
     RenderCallback c_callback = nullptr;
@@ -2178,7 +2175,8 @@ void Dx12ImGuiOverlay::draw_overlay_ui() noexcept
     const bool f2_enabled = (secondary_toggle_vk_.load(std::memory_order_relaxed) != 0u);
     bool open = true;
     const ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoCollapse;
-    if (ImGui::Begin("VISE Overlay", &open, window_flags)) {
+    const bool show_status = status_visible_.load(std::memory_order_acquire);
+    if (show_status && ImGui::Begin("VISE Overlay", &open, window_flags)) {
         // Status bar summary.
         ImGui::TextColored(
             ImVec4(0.45f, 0.74f, 1.00f, 1.00f),
@@ -2231,27 +2229,30 @@ void Dx12ImGuiOverlay::draw_overlay_ui() noexcept
             }
         }
 
-        if (c_callback != nullptr) {
-            try {
-                c_callback(c_callback_user);
-            } catch (...) {
-            }
-        }
+    }
+    if (show_status) {
+        ImGui::End();
+    }
 
-        if (cpp_render_fn) {
-            try {
-                cpp_render_fn();
-            } catch (...) {
-            }
-        }
-        if (g_bridge_style_color_depth > 0) {
-            ImGui::PopStyleColor(g_bridge_style_color_depth);
-            g_bridge_style_color_depth = 0;
+    // Plugin UI is independent of the status window.
+    if (c_callback != nullptr) {
+        try {
+            c_callback(c_callback_user);
+        } catch (...) {
         }
     }
-    ImGui::End();
+    if (cpp_render_fn) {
+        try {
+            cpp_render_fn();
+        } catch (...) {
+        }
+    }
+    if (g_bridge_style_color_depth > 0) {
+        ImGui::PopStyleColor(g_bridge_style_color_depth);
+        g_bridge_style_color_depth = 0;
+    }
 
-    if (!open)
+    if (show_status && !open)
         visible_.store(false, std::memory_order_release);
 #endif
 }
