@@ -18,14 +18,21 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace vise_menu {
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+constexpr DWORD kSndAsync = 0x0001u;
+constexpr DWORD kSndNoDefault = 0x0002u;
+constexpr DWORD kSndMemory = 0x0004u;
 
 bool key_down(int vk) noexcept {
     return vk > 0 && vk < 256 && (GetAsyncKeyState(vk) & 0x8000) != 0;
@@ -71,6 +78,8 @@ public:
             }
             set_suppress_mask_ = reinterpret_cast<XInputSetSuppressMaskFn>(
                 GetProcAddress(module_, "vise_xinput_set_suppress_mask"));
+            set_state_ = reinterpret_cast<XInputSetStateFn>(
+                GetProcAddress(module_, "XInputSetState"));
             if (get_state_ != nullptr) {
                 break;
             }
@@ -85,6 +94,14 @@ public:
     }
     XInputPad(const XInputPad&) = delete;
     XInputPad& operator=(const XInputPad&) = delete;
+
+    void vibrate(std::uint16_t left, std::uint16_t right) const {
+        if (set_state_ == nullptr || !has_slot_) {
+            return;
+        }
+        struct Vibration { WORD left; WORD right; } vib{left, right};
+        set_state_(active_slot_, &vib);
+    }
 
     // Hides the given buttons from the game's XInputGetState (the VISE proxy
     // keeps them visible to poll() through its raw-state export).
@@ -104,6 +121,8 @@ public:
         for (DWORD slot = 0; slot < 4u; ++slot) {
             XInputStateRaw state{};
             if (get_state_(slot, &state) == ERROR_SUCCESS) {
+                active_slot_ = slot;
+                has_slot_ = true;
                 return state.Gamepad.wButtons;
             }
         }
@@ -114,6 +133,10 @@ private:
     HMODULE module_ = nullptr;
     XInputGetStateFn get_state_ = nullptr;
     XInputSetSuppressMaskFn set_suppress_mask_ = nullptr;
+    using XInputSetStateFn = DWORD(WINAPI*)(DWORD, void*);
+    XInputSetStateFn set_state_ = nullptr;
+    mutable DWORD active_slot_ = 0;
+    mutable bool has_slot_ = false;
     bool raw_available_ = false;
 };
 
@@ -224,6 +247,132 @@ private:
 
     void** slot_ = nullptr;
 };
+
+// Tiny synthesized UI clicks, as the D3D11 overlay plays them.
+class MenuSoundPlayer {
+public:
+    using PlaySoundWFn = BOOL(WINAPI*)(LPCWSTR, HMODULE, DWORD);
+
+    MenuSoundPlayer() {
+        winmm_ = LoadLibraryW(L"winmm.dll");
+        if (winmm_ != nullptr) {
+            play_sound_ = reinterpret_cast<PlaySoundWFn>(GetProcAddress(winmm_, "PlaySoundW"));
+        }
+        if (play_sound_ != nullptr) {
+            wav_open_ = build_tone_wav(520.0f, 780.0f, 42, 0.13f);
+            wav_close_ = build_tone_wav(660.0f, 440.0f, 38, 0.12f);
+            wav_nav_ = build_tone_wav(880.0f, 880.0f, 14, 0.09f);
+            wav_select_ = build_tone_wav(1040.0f, 1180.0f, 24, 0.13f);
+            wav_back_ = build_tone_wav(480.0f, 400.0f, 22, 0.11f);
+            wav_toggle_on_ = build_tone_wav(740.0f, 990.0f, 26, 0.12f);
+            wav_toggle_off_ = build_tone_wav(720.0f, 500.0f, 26, 0.11f);
+            wav_slider_ = build_tone_wav(940.0f, 940.0f, 11, 0.08f);
+            wav_favorite_ = build_tone_wav(920.0f, 1340.0f, 44, 0.14f);
+        }
+    }
+    ~MenuSoundPlayer() {
+        if (play_sound_ != nullptr) {
+            (void)play_sound_(nullptr, nullptr, 0u);
+        }
+        if (winmm_ != nullptr) {
+            FreeLibrary(winmm_);
+        }
+    }
+    MenuSoundPlayer(const MenuSoundPlayer&) = delete;
+    MenuSoundPlayer& operator=(const MenuSoundPlayer&) = delete;
+
+    void play(MenuSoundEvent ev) const noexcept {
+        if (play_sound_ == nullptr) {
+            return;
+        }
+        const std::vector<std::uint8_t>* buffer = nullptr;
+        switch (ev) {
+            case MenuSoundEvent::Open: buffer = &wav_open_; break;
+            case MenuSoundEvent::Close: buffer = &wav_close_; break;
+            case MenuSoundEvent::Navigate: buffer = &wav_nav_; break;
+            case MenuSoundEvent::Select: buffer = &wav_select_; break;
+            case MenuSoundEvent::Back: buffer = &wav_back_; break;
+            case MenuSoundEvent::ToggleOn: buffer = &wav_toggle_on_; break;
+            case MenuSoundEvent::ToggleOff: buffer = &wav_toggle_off_; break;
+            case MenuSoundEvent::SliderStep: buffer = &wav_slider_; break;
+            case MenuSoundEvent::Favorite: buffer = &wav_favorite_; break;
+            default: return;
+        }
+        if (buffer != nullptr && !buffer->empty()) {
+            (void)play_sound_(reinterpret_cast<LPCWSTR>(buffer->data()), nullptr,
+                              kSndMemory | kSndAsync | kSndNoDefault);
+        }
+    }
+
+private:
+    static std::vector<std::uint8_t> build_tone_wav(float freq_start, float freq_end,
+                                                    int duration_ms, float gain) {
+        constexpr std::uint32_t kSampleRate = 22050u;
+        constexpr float kTwoPi = 6.28318530717958647692f;
+        const std::uint32_t samples = std::max<std::uint32_t>(
+            64u, static_cast<std::uint32_t>((kSampleRate * static_cast<std::uint32_t>(duration_ms)) / 1000u));
+        const std::uint32_t data_bytes = samples * sizeof(std::int16_t);
+        const std::uint32_t riff_size = 36u + data_bytes;
+
+        std::vector<std::uint8_t> out(44u + data_bytes, 0u);
+        auto write_u16 = [&](size_t off, std::uint16_t v) {
+            std::memcpy(out.data() + off, &v, sizeof(v));
+        };
+        auto write_u32 = [&](size_t off, std::uint32_t v) {
+            std::memcpy(out.data() + off, &v, sizeof(v));
+        };
+
+        std::memcpy(out.data() + 0u, "RIFF", 4u);
+        write_u32(4u, riff_size);
+        std::memcpy(out.data() + 8u, "WAVEfmt ", 8u);
+        write_u32(16u, 16u);
+        write_u16(20u, 1u);
+        write_u16(22u, 1u);
+        write_u32(24u, kSampleRate);
+        write_u32(28u, kSampleRate * 2u);
+        write_u16(32u, 2u);
+        write_u16(34u, 16u);
+        std::memcpy(out.data() + 36u, "data", 4u);
+        write_u32(40u, data_bytes);
+
+        float phase = 0.0f;
+        for (std::uint32_t i = 0u; i < samples; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(samples);
+            const float freq = freq_start + (freq_end - freq_start) * t;
+            phase += (kTwoPi * freq) / static_cast<float>(kSampleRate);
+            const float attack = std::min(1.0f, t * 18.0f);
+            const float decay = std::exp(-4.5f * t);
+            const float sample_f = std::sin(phase) * gain * attack * decay;
+            const int sample_i = std::clamp(static_cast<int>(std::lround(sample_f * 32767.0f)), -32767, 32767);
+            const auto sample_s16 = static_cast<std::int16_t>(sample_i);
+            std::memcpy(out.data() + 44u + static_cast<size_t>(i) * 2u, &sample_s16, sizeof(sample_s16));
+        }
+        return out;
+    }
+
+    HMODULE winmm_ = nullptr;
+    PlaySoundWFn play_sound_ = nullptr;
+    std::vector<std::uint8_t> wav_open_;
+    std::vector<std::uint8_t> wav_close_;
+    std::vector<std::uint8_t> wav_nav_;
+    std::vector<std::uint8_t> wav_select_;
+    std::vector<std::uint8_t> wav_back_;
+    std::vector<std::uint8_t> wav_toggle_on_;
+    std::vector<std::uint8_t> wav_toggle_off_;
+    std::vector<std::uint8_t> wav_slider_;
+    std::vector<std::uint8_t> wav_favorite_;
+};
+
+MenuSoundPlayer& menu_sound() {
+    static MenuSoundPlayer player;
+    return player;
+}
+
+bool g_last_input_was_gamepad = false;
+XInputPad* g_pad = nullptr;
+std::uint32_t g_pulse_until_ms = 0;
+std::uint16_t g_pulse_left = 0;
+std::uint16_t g_pulse_right = 0;
 
 // Printable character for a virtual key, as the D3D11 overlay's filter does.
 char filter_char_for(int vk, bool shift) noexcept {
@@ -339,6 +488,47 @@ bool OverlayDx12::start(MenuUi* ui,
 
     overlay_->set_render_fn([this]() { render(); });
 
+    ui_->set_feedback_callback([](MenuSoundEvent ev) {
+        menu_sound().play(ev);
+        if (!g_last_input_was_gamepad) {
+            return;
+        }
+        // Same haptic language as the D3D11 overlay.
+        std::uint16_t left = 0;
+        std::uint16_t right = 0;
+        int duration_ms = 0;
+        switch (ev) {
+            case MenuSoundEvent::Navigate:
+            case MenuSoundEvent::SliderStep:
+                right = 5200;
+                duration_ms = 22;
+                break;
+            case MenuSoundEvent::Select:
+            case MenuSoundEvent::ToggleOn:
+            case MenuSoundEvent::Favorite:
+                left = 4200;
+                right = 11800;
+                duration_ms = 36;
+                break;
+            case MenuSoundEvent::ToggleOff:
+            case MenuSoundEvent::Back:
+                right = 7600;
+                duration_ms = 26;
+                break;
+            case MenuSoundEvent::Open:
+            case MenuSoundEvent::Close:
+                left = 5000;
+                right = 9000;
+                duration_ms = 32;
+                break;
+            default:
+                return;
+        }
+        g_pulse_left = left;
+        g_pulse_right = right;
+        g_pulse_until_ms = GetTickCount() + static_cast<std::uint32_t>(duration_ms);
+    });
+
     vise::core::Dx12ImGuiOverlay::Config cfg{};
     cfg.enable_f2_toggle = false;
     cfg.use_default_window = true;
@@ -429,6 +619,7 @@ void OverlayDx12::render() {
 
     if (ui_->is_open()) {
         if (keys.up.poll(key_down(VK_UP) || key_down('W'), now_ms, 140)) {
+            g_last_input_was_gamepad = false;
             ui_->nav_up();
         }
         if (keys.down.poll(key_down(VK_DOWN) || key_down('S'), now_ms, 140)) {
@@ -523,6 +714,7 @@ void OverlayDx12::render() {
     // opens it, as the README says; D-pad navigates, A selects, B backs, Y is
     // the secondary action.
     static XInputPad pad;
+    g_pad = &pad;
     static WORD pad_previous = 0;
     static WORD pad_mask = 0;
     pad_mask = cfg.gamepad_enabled ? pad.poll() : 0;
@@ -548,12 +740,15 @@ void OverlayDx12::render() {
         pad_open = (pad_mask & kRb) != 0u && pad_pressed(kDpadLeft);
     }
     if (pad_open) {
+        g_last_input_was_gamepad = true;
         ui_->toggle_open();
     } else if (ui_->is_open()) {
         if (keys.pad_up.poll((pad_mask & kDpadUp) != 0u, now_ms, 160)) {
+            g_last_input_was_gamepad = true;
             ui_->nav_up();
         }
         if (keys.pad_down.poll((pad_mask & kDpadDown) != 0u, now_ms, 160)) {
+            g_last_input_was_gamepad = true;
             ui_->nav_down();
         }
         if (keys.pad_left.poll((pad_mask & kDpadLeft) != 0u, now_ms, 160)) {
@@ -563,12 +758,15 @@ void OverlayDx12::render() {
             ui_->nav_right();
         }
         if (pad_pressed(kA)) {
+            g_last_input_was_gamepad = true;
             ui_->nav_select();
         }
         if (pad_pressed(kB)) {
+            g_last_input_was_gamepad = true;
             ui_->nav_back();
         }
         if (pad_pressed(kY)) {
+            g_last_input_was_gamepad = true;
             ui_->nav_secondary();
         }
     }
@@ -576,6 +774,15 @@ void OverlayDx12::render() {
     // Same set the D3D11 overlay hides: d-pad, A, B, X.
     static constexpr WORD kMenuButtons = 0x000Fu | 0x1000u | 0x2000u | 0x4000u;
     pad.set_suppress_mask(menu_open ? kMenuButtons : 0u);
+    if (g_pulse_until_ms != 0u) {
+        const std::uint32_t tick = GetTickCount();
+        if (tick < g_pulse_until_ms) {
+            pad.vibrate(g_pulse_left, g_pulse_right);
+        } else {
+            pad.vibrate(0, 0);
+            g_pulse_until_ms = 0;
+        }
+    }
     pad_previous = pad_mask;
 
     HudState hud{};
