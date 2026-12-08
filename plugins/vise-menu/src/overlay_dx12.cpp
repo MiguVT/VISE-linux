@@ -29,6 +29,76 @@ bool key_down(int vk) noexcept {
     return vk > 0 && vk < 256 && (GetAsyncKeyState(vk) & 0x8000) != 0;
 }
 
+// XInput, resolved at runtime: the VISE proxy's raw-state export preferred so
+// the menu still sees buttons the trainer suppresses for the game.
+struct XInputGamepadRaw {
+    WORD wButtons;
+    BYTE bLeftTrigger;
+    BYTE bRightTrigger;
+    SHORT sThumbLX;
+    SHORT sThumbLY;
+    SHORT sThumbRX;
+    SHORT sThumbRY;
+};
+struct XInputStateRaw {
+    DWORD dwPacketNumber;
+    XInputGamepadRaw Gamepad;
+};
+static_assert(sizeof(XInputStateRaw) == 16);
+
+using XInputGetStateFn = DWORD(WINAPI*)(DWORD, XInputStateRaw*);
+
+class XInputPad {
+public:
+    XInputPad() {
+        static constexpr const wchar_t* kDlls[] = {
+            L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll",
+        };
+        for (const wchar_t* dll : kDlls) {
+            module_ = LoadLibraryW(dll);
+            if (module_ == nullptr) {
+                continue;
+            }
+            get_state_ = reinterpret_cast<XInputGetStateFn>(
+                GetProcAddress(module_, "vise_xinput_get_raw_state"));
+            if (get_state_ == nullptr) {
+                get_state_ = reinterpret_cast<XInputGetStateFn>(
+                    GetProcAddress(module_, "XInputGetState"));
+            }
+            if (get_state_ != nullptr) {
+                break;
+            }
+            FreeLibrary(module_);
+            module_ = nullptr;
+        }
+    }
+    ~XInputPad() {
+        if (module_ != nullptr) {
+            FreeLibrary(module_);
+        }
+    }
+    XInputPad(const XInputPad&) = delete;
+    XInputPad& operator=(const XInputPad&) = delete;
+
+    // Buttons of the first slot that answers, 0 when there is no pad.
+    WORD poll() const {
+        if (get_state_ == nullptr) {
+            return 0;
+        }
+        for (DWORD slot = 0; slot < 4u; ++slot) {
+            XInputStateRaw state{};
+            if (get_state_(slot, &state) == ERROR_SUCCESS) {
+                return state.Gamepad.wButtons;
+            }
+        }
+        return 0;
+    }
+
+private:
+    HMODULE module_ = nullptr;
+    XInputGetStateFn get_state_ = nullptr;
+};
+
 // One key: true on the frame it goes down, then every `repeat_ms` while held.
 struct RepeatKey {
     bool was_down = false;
@@ -58,20 +128,16 @@ struct NavKeys {
     RepeatKey select;
     RepeatKey back;
     RepeatKey secondary;
+    RepeatKey pad_up;
+    RepeatKey pad_down;
+    RepeatKey pad_left;
+    RepeatKey pad_right;
 
     void reset() noexcept {
         up.reset(); down.reset(); left.reset(); right.reset();
         select.reset(); back.reset(); secondary.reset();
+        pad_up.reset(); pad_down.reset(); pad_left.reset(); pad_right.reset();
     }
-};
-
-using XInputGetStateFn = DWORD(WINAPI*)(DWORD, void*);
-
-struct PadState {
-    WORD buttons = 0;
-    BYTE left_trigger = 0;
-    BYTE right_trigger = 0;
-    SHORT lx = 0, ly = 0, rx = 0, ry = 0;
 };
 
 } // namespace
@@ -223,6 +289,61 @@ void OverlayDx12::render() {
     } else {
         keys.reset();
     }
+
+    // Gamepad: RB + D-pad Left / RB + A / LB + D-pad Left (MenuSettings' combo)
+    // opens it, as the README says; D-pad navigates, A selects, B backs, Y is
+    // the secondary action.
+    static XInputPad pad;
+    static WORD pad_previous = 0;
+    static WORD pad_mask = 0;
+    pad_mask = cfg.gamepad_enabled ? pad.poll() : 0;
+    auto pad_pressed = [&](WORD button) {
+        return (pad_mask & button) != 0u && (pad_previous & button) == 0u;
+    };
+    constexpr WORD kDpadUp = 0x0001u;
+    constexpr WORD kDpadDown = 0x0002u;
+    constexpr WORD kDpadLeft = 0x0004u;
+    constexpr WORD kDpadRight = 0x0008u;
+    constexpr WORD kLb = 0x0100u;
+    constexpr WORD kRb = 0x0200u;
+    constexpr WORD kA = 0x1000u;
+    constexpr WORD kB = 0x2000u;
+    constexpr WORD kY = 0x8000u;
+
+    bool pad_open = false;
+    if (cfg.gamepad_combo == 1) {
+        pad_open = (pad_mask & kRb) != 0u && pad_pressed(kA);
+    } else if (cfg.gamepad_combo == 2) {
+        pad_open = (pad_mask & kLb) != 0u && pad_pressed(kDpadLeft);
+    } else {
+        pad_open = (pad_mask & kRb) != 0u && pad_pressed(kDpadLeft);
+    }
+    if (pad_open) {
+        ui_->toggle_open();
+    } else if (ui_->is_open()) {
+        if (keys.pad_up.poll((pad_mask & kDpadUp) != 0u, now_ms, 160)) {
+            ui_->nav_up();
+        }
+        if (keys.pad_down.poll((pad_mask & kDpadDown) != 0u, now_ms, 160)) {
+            ui_->nav_down();
+        }
+        if (keys.pad_left.poll((pad_mask & kDpadLeft) != 0u, now_ms, 160)) {
+            ui_->nav_left();
+        }
+        if (keys.pad_right.poll((pad_mask & kDpadRight) != 0u, now_ms, 160)) {
+            ui_->nav_right();
+        }
+        if (pad_pressed(kA)) {
+            ui_->nav_select();
+        }
+        if (pad_pressed(kB)) {
+            ui_->nav_back();
+        }
+        if (pad_pressed(kY)) {
+            ui_->nav_secondary();
+        }
+    }
+    pad_previous = pad_mask;
 
     HudState hud{};
     if (hud_provider_) {
